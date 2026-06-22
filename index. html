@@ -125,7 +125,7 @@
             applyFilters();
         }
 
-        // Render TAB 1: Tabel Utama Semua Transaksi
+                // Render TAB 1: Tabel Utama Semua Transaksi (UPDATE: Ditambah Fitur Cek Admin)
         function renderLaporanTable(data) {
             const tbody = document.getElementById('laporan-table-body');
             const noDataState = document.getElementById('no-data-state');
@@ -143,8 +143,17 @@
                 else if(item.status === "Parsial") statusBadge = "<span class='px-2.5 py-1 text-xs font-semibold bg-blue-50 text-blue-700 rounded-full border border-blue-200'>Parsial</span>";
                 else statusBadge = "<span class='px-2.5 py-1 text-xs font-semibold bg-rose-50 text-rose-700 rounded-full border border-rose-200'>Hold/Retur</span>";
 
+                // Tambahkan tanda badge OK Admin jika sudah dicek
+                let adminBadge = item.checkedAdmin 
+                    ? "<div class='mt-1'><span class='px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-700 rounded border border-indigo-300'>✓ OK ADMIN</span></div>" 
+                    : "";
+
                 const tr = document.createElement('tr');
-                tr.className = "hover:bg-slate-50/80 transition duration-150";
+                // Jika sudah dicek Admin, beri latar belakang hijau sangat tipis agar mudah dibedakan
+                tr.className = item.checkedAdmin 
+                    ? "bg-emerald-50/40 hover:bg-emerald-50 transition duration-150" 
+                    : "hover:bg-slate-50/80 transition duration-150";
+
                 tr.innerHTML = `
                     <td class="px-6 py-4 whitespace-nowrap font-medium text-slate-600">${item.tanggal}</td>
                     <td class="px-6 py-4">
@@ -154,6 +163,7 @@
                     <td class="px-6 py-4">
                         <div class="text-sm font-semibold text-slate-800 text-center">${item.customer}</div>
                         <div class="text-xs text-slate-500 text-center mt-1">Ukuran: <span class="bg-slate-100 px-1.5 py-0.5 rounded font-mono">${item.ukuran}</span> | ${statusBadge}</div>
+                        <div class="text-center">${adminBadge}</div>
                     </td>
                     <td class="px-6 py-4 font-bold text-center text-slate-900 text-base">${item.qty}</td>
                     <td class="px-6 py-4 text-center">
@@ -161,6 +171,9 @@
                     </td>
                     <td class="px-6 py-4 text-right whitespace-nowrap">
                         <div class="flex justify-end gap-1.5">
+                            <button onclick="toggleCheckAdmin('${item.id}')" title="${item.checkedAdmin ? 'Batalkan Verifikasi' : 'Tandai Sudah Dicek'}" class="p-1.5 ${item.checkedAdmin ? 'text-indigo-600 bg-indigo-50' : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50'} rounded-lg transition">
+                                <i data-lucide="check-square" class="w-4 h-4"></i>
+                            </button>
                             <button onclick="printReceipt('${item.id}')" title="Cetak Surat Terima" class="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"><i data-lucide="printer" class="w-4 h-4"></i></button>
                             <button onclick="prepareEdit('${item.id}')" title="Ubah Data" class="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
                             <button onclick="askDelete('${item.id}', 'laporan')" title="Hapus Data" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
@@ -544,6 +557,25 @@
             // Trigger sistem cetak browser
             window.print();
         }
+         // Fungsi Baru: Menandai data OK/Sudah Dicek oleh Admin
+        function toggleCheckAdmin(id) {
+            const index = dataLaporan.findIndex(l => l.id === id);
+            if (index !== -1) {
+                // Balikkan status true/false
+                dataLaporan[index].checkedAdmin = !dataLaporan[index].checkedAdmin;
+                
+                // Beri notifikasi toast yang sesuai
+                if (dataLaporan[index].checkedAdmin) {
+                    showToast("Laporan berhasil diverifikasi Admin! ✓");
+                } else {
+                    showToast("Verifikasi Admin dibatalkan.", true);
+                }
+                
+                saveData(); // Simpan perubahan status ke LocalStorage
+                applyFilters(); // Render ulang tabel
+            }
+        }
+
 
         // Toast Notification System
         function showToast(message, isError = false) {
