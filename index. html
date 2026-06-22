@@ -1,0 +1,575 @@
+                dataTargetPO.unshift(targetBaru);
+                showToast("Kuota Target PO berhasil ditambahkan!");
+            }
+
+            saveData();
+            resetTargetForm();
+            renderTargetTable();
+            renderSisaQuotaTable();
+            updateStats();
+            updateChart();
+        }
+
+        // Simpan ke LocalStorage
+        function saveData() {
+            localStorage.setItem('SKF_dataLaporan', JSON.stringify(dataLaporan));
+            localStorage.setItem('SKF_dataTargetPO', JSON.stringify(dataTargetPO));
+        }
+
+        // Muat dari LocalStorage
+        function loadData() {
+            const localLaporan = localStorage.getItem('SKF_dataLaporan');
+            const localTarget = localStorage.getItem('SKF_dataTargetPO');
+
+            if (localLaporan) dataLaporan = JSON.parse(localLaporan);
+            if (localTarget) dataTargetPO = JSON.parse(localTarget);
+
+            applyFilters();
+            updateStats();
+            updateChart();
+        }
+
+        // Ganti Tab Konten & sinkronkan Panel Input Kiri
+        function switchTab(tabName) {
+            activeTab = tabName;
+            
+            // Atur status aktif tombol tab
+            const tabs = {
+                all: document.getElementById('tab-all-btn'),
+                sisa: document.getElementById('tab-sisa-btn'),
+                target: document.getElementById('tab-target-btn')
+            };
+            const contents = {
+                all: document.getElementById('tab-content-all'),
+                sisa: document.getElementById('tab-content-sisa'),
+                target: document.getElementById('tab-content-target')
+            };
+            const panels = {
+                input: document.getElementById('panel-input-kedatangan'),
+                target: document.getElementById('panel-input-target')
+            };
+
+            Object.keys(tabs).forEach(k => {
+                if (k === tabName) {
+                    tabs[k].className = "px-3 py-2.5 font-semibold text-xs sm:text-sm border-b-2 border-indigo-600 text-indigo-600 transition-all duration-150 flex items-center gap-1.5";
+                    contents[k].classList.remove('hidden');
+                    contents[k].classList.add('block');
+                } else {
+                    tabs[k].className = "px-3 py-2.5 font-semibold text-xs sm:text-sm border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition-all duration-150 flex items-center gap-1.5";
+                    contents[k].classList.remove('block');
+                    contents[k].classList.add('hidden');
+                }
+            });
+
+            // Sinkronisasi Form di sebelah kiri
+            if (tabName === 'target') {
+                panels.input.classList.add('hidden');
+                panels.target.classList.remove('hidden');
+                renderTargetTable();
+            } else {
+                panels.input.classList.remove('hidden');
+                panels.target.classList.add('hidden');
+                if (tabName === 'sisa') renderSisaQuotaTable();
+                else applyFilters();
+            }
+        }
+
+        // Filter & Pencarian Laporan
+        function applyFilters() {
+            if (activeTab === 'target' || activeTab === 'sisa') return;
+
+            const searchVal = document.getElementById('search-input').value.toLowerCase();
+            const dateFilter = document.getElementById('filter-date').value;
+            
+            let filtered = [...dataLaporan];
+
+            // 1. Filter Kata Kunci
+            if (searchVal) {
+                filtered = filtered.filter(item => 
+                    item.nopo.toLowerCase().includes(searchVal) ||
+                    item.nosj.toLowerCase().includes(searchVal) ||
+                    item.customer.toLowerCase().includes(searchVal)
+                );
+            }
+
+            // 2. Filter Berdasarkan Rentang Waktu
+            const hariIni = new Date().toISOString().split('T')[0];
+            if (dateFilter === 'today') {
+                filtered = filtered.filter(item => item.tanggal === hariIni);
+            } else if (dateFilter === 'week') {
+                const tujuhHariLalu = new Date();
+                tujuhHariLalu.setDate(tujuhHariLalu.getDate() - 7);
+                const limitDate = tujuhHariLalu.toISOString().split('T')[0];
+                filtered = filtered.filter(item => item.tanggal >= limitDate && item.tanggal <= hariIni);
+            } else if (dateFilter === 'custom') {
+                const start = document.getElementById('filter-start-date').value;
+                const end = document.getElementById('filter-end-date').value;
+                if (start) filtered = filtered.filter(item => item.tanggal >= start);
+                if (end) filtered = filtered.filter(item => item.tanggal <= end);
+            }
+
+            renderLaporanTable(filtered);
+        }
+
+        function handleQuickDateFilter() {
+            const filterType = document.getElementById('filter-date').value;
+            const customRangeEl = document.getElementById('custom-date-range');
+            
+            if (filterType === 'custom') {
+                customRangeEl.classList.remove('hidden');
+            } else {
+                customRangeEl.classList.add('hidden');
+                document.getElementById('filter-start-date').value = "";
+                document.getElementById('filter-end-date').value = "";
+            }
+            applyFilters();
+        }
+
+        // Render TAB 1: Tabel Utama Semua Transaksi
+        function renderLaporanTable(data) {
+            const tbody = document.getElementById('laporan-table-body');
+            const noDataState = document.getElementById('no-data-state');
+            tbody.innerHTML = "";
+
+            if (data.length === 0) {
+                noDataState.classList.remove('hidden');
+                return;
+            }
+            noDataState.classList.add('hidden');
+
+            data.forEach(item => {
+                let statusBadge = "";
+                if(item.status === "Lengkap") statusBadge = "<span class='px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-full border border-emerald-200'>Lengkap</span>";
+                else if(item.status === "Parsial") statusBadge = "<span class='px-2.5 py-1 text-xs font-semibold bg-blue-50 text-blue-700 rounded-full border border-blue-200'>Parsial</span>";
+                else statusBadge = "<span class='px-2.5 py-1 text-xs font-semibold bg-rose-50 text-rose-700 rounded-full border border-rose-200'>Hold/Retur</span>";
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50/80 transition duration-150";
+                tr.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap font-medium text-slate-600">${item.tanggal}</td>
+                    <td class="px-6 py-4">
+                        <div class="font-bold text-slate-900">${item.nopo}</div>
+                        <div class="text-xs text-slate-400 mt-0.5">SJ: ${item.nosj}</div>
+                    </td>
+                    <td class="px-6 py-4">
+                        <div class="text-sm font-semibold text-slate-800 text-center">${item.customer}</div>
+                        <div class="text-xs text-slate-500 text-center mt-1">Ukuran: <span class="bg-slate-100 px-1.5 py-0.5 rounded font-mono">${item.ukuran}</span> | ${statusBadge}</div>
+                    </td>
+                    <td class="px-6 py-4 font-bold text-center text-slate-900 text-base">${item.qty}</td>
+                    <td class="px-6 py-4 text-center">
+                        <img src="${item.foto}" onclick="openModal('${item.foto}', '${item.nopo}', '${item.customer}')" class="w-10 h-10 object-cover rounded-lg shadow-sm border border-slate-200 mx-auto cursor-zoom-in hover:opacity-80 transition">
+                    </td>
+                    <td class="px-6 py-4 text-right whitespace-nowrap">
+                        <div class="flex justify-end gap-1.5">
+                            <button onclick="printReceipt('${item.id}')" title="Cetak Surat Terima" class="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"><i data-lucide="printer" class="w-4 h-4"></i></button>
+                            <button onclick="prepareEdit('${item.id}')" title="Ubah Data" class="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                            <button onclick="askDelete('${item.id}', 'laporan')" title="Hapus Data" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        // Render TAB 2: Tabel Sisa Kuota PO Real-time
+        function renderSisaQuotaTable() {
+            const tbody = document.getElementById('sisa-table-body');
+            const noDataState = document.getElementById('no-data-state');
+            tbody.innerHTML = "";
+
+            if (dataTargetPO.length === 0) {
+                noDataState.classList.remove('hidden');
+                return;
+            }
+            noDataState.classList.add('hidden');
+
+            dataTargetPO.forEach(target => {
+                // Hitung akumulasi qty masuk untuk No PO & Ukuran ini
+                const realisasi = dataLaporan
+                    .filter(l => l.nopo.toLowerCase() === target.nopo.toLowerCase() && l.ukuran.toLowerCase() === target.ukuran.toLowerCase())
+                    .reduce((sum, l) => sum + l.qty, 0);
+
+                const sisa = target.qty - realisasi;
+                let statusBadge = "";
+
+                if (sisa <= 0) {
+                    statusBadge = "<span class='px-2.5 py-1 text-xs font-bold bg-rose-100 text-rose-800 rounded-full border border-rose-300 flex items-center gap-1 justify-center'><i data-lucide='lock-keyhole' class='w-3 h-3'></i> Terpenuhi / Over</span>";
+                } else {
+                    statusBadge = "<span class='px-2.5 py-1 text-xs font-semibold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300 flex items-center gap-1 justify-center'><i data-lucide='unlock' class='w-3 h-3'></i> Masih Terbuka</span>";
+                }
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50/80 transition duration-150";
+                tr.innerHTML = `
+                    <td class="px-6 py-4 font-bold text-slate-900">${target.nopo}</td>
+                    <td class="px-6 py-4 font-medium text-slate-600 font-mono">${target.ukuran}</td>
+                    <td class="px-6 py-4 text-center text-slate-500 font-semibold">${target.qty}</td>
+                    <td class="px-6 py-4 text-center text-indigo-600 font-bold">${realisasi}</td>
+                    <td class="px-6 py-4 text-center font-black ${sisa < 0 ? 'text-rose-600 bg-rose-50/50' : 'text-blue-700 bg-blue-50/40'} text-base">${sisa}</td>
+                    <td class="px-6 py-4 text-right">${statusBadge}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        // Render TAB 3: Tabel Master Target PO (Admin)
+        function renderTargetTable() {
+            const tbody = document.getElementById('target-table-body');
+            const noDataState = document.getElementById('no-data-state');
+            tbody.innerHTML = "";
+
+            if (dataTargetPO.length === 0) {
+                noDataState.classList.remove('hidden');
+                return;
+            }
+            noDataState.classList.add('hidden');
+
+            dataTargetPO.forEach(target => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50/80 transition duration-150";
+                tr.innerHTML = `
+                    <td class="px-6 py-4 font-bold text-slate-900">${target.nopo}</td>
+                    <td class="px-6 py-4 font-medium text-slate-700 font-mono">${target.ukuran}</td>
+                    <td class="px-6 py-4 text-center text-slate-900 font-bold text-base">${target.qty} Pcs</td>
+                    <td class="px-6 py-4 text-right whitespace-nowrap">
+                        <div class="flex justify-end gap-1.5">
+                            <button onclick="prepareEditTarget('${target.id}')" class="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                            <button onclick="askDelete('${target.id}', 'target')" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        // Sinkronisasi Data Statistik Atas
+        function updateStats() {
+            document.getElementById('stat-total-reports').innerText = dataLaporan.length;
+            
+            const totalQty = dataLaporan.reduce((sum, item) => sum + item.qty, 0);
+            document.getElementById('stat-total-qty').innerText = totalQty;
+
+            const hariIni = new Date().toISOString().split('T')[0];
+            const hariIniReports = dataLaporan.filter(item => item.tanggal === hariIni).length;
+            document.getElementById('stat-today-reports').innerText = hariIniReports;
+
+            // Hitung sisa total kuota PO
+            const totalTarget = dataTargetPO.reduce((sum, t) => sum + t.qty, 0);
+            const sisaKuotaGlobal = totalTarget - totalQty;
+            document.getElementById('stat-remaining-qty').innerText = sisaKuotaGlobal > 0 ? sisaKuotaGlobal : 0;
+        }
+
+        // Visualisasi Grafik (Chart.js)
+        function updateChart() {
+            const ctx = document.getElementById('chart-total-barang').getContext('2d');
+            const viewType = document.getElementById('chart-view-type').value;
+            const noDataEl = document.getElementById('chart-no-data');
+
+            if (dataLaporan.length === 0) {
+                noDataEl.classList.remove('hidden');
+                if (myChart) myChart.destroy();
+                return;
+            }
+            noDataEl.classList.add('hidden');
+
+            let mapData = {};
+            dataLaporan.forEach(item => {
+                const key = viewType === 'customer' ? item.customer : item.nopo;
+                mapData[key] = (mapData[key] || 0) + item.qty;
+            });
+
+            const labels = Object.keys(mapData);
+            const values = Object.values(mapData);
+
+            if (myChart) myChart.destroy();
+
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Total Qty Masuk',
+                        data: values,
+                        backgroundColor: 'rgba(79, 70, 229, 0.85)',
+                        borderColor: 'rgb(79, 70, 229)',
+                        borderWidth: 1.5,
+                        borderRadius: 8,
+                        barThickness: 28
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { font: { family: 'Inter', weight: 500 } }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { family: 'Inter', weight: 600, size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Mode Manipulasi Form Transaksi (Edit & Cancel)
+        function prepareEdit(id) {
+            const item = dataLaporan.find(l => l.id === id);
+            if (!item) return;
+
+            document.getElementById('form-id').value = item.id;
+            document.getElementById('form-tanggal').value = item.tanggal;
+            document.getElementById('form-nopo').value = item.nopo;
+            document.getElementById('form-nosj').value = item.nosj;
+            document.getElementById('form-customer').value = item.customer;
+            document.getElementById('form-ukuran').value = item.ukuran;
+            document.getElementById('form-qty').value = item.qty;
+            document.getElementById('form-status').value = item.status;
+
+            if (item.foto && !item.foto.includes("images.unsplash.com")) {
+                base64Photo = item.foto;
+                document.getElementById('upload-placeholder').classList.add('hidden');
+                document.getElementById('preview-container').classList.remove('hidden');
+                document.getElementById('image-preview').src = base64Photo;
+            } else {
+                clearImagePreview();
+            }
+
+            document.getElementById('form-mode-text').innerText = "Edit Laporan Terpilih";
+            document.getElementById('btn-submit-text').innerText = "Simpan Pembaruan";
+            document.getElementById('form-title').className = "text-lg font-bold text-amber-700 mb-4 flex items-center gap-2";
+            document.getElementById('form-icon').setAttribute('data-lucide', 'edit-2');
+            document.getElementById('btn-batal-edit').classList.remove('hidden');
+            
+            autoCheckTargetLimit();
+            lucide.createIcons();
+            window.scrollTo({ top: 150, behavior: 'smooth' });
+        }
+
+        function resetFormToInputMode() {
+            document.getElementById('laporan-form').reset();
+            document.getElementById('form-id').value = "";
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('form-tanggal').value = today;
+            
+            clearImagePreview();
+            document.getElementById('form-quota-indicator').classList.add('hidden');
+            document.getElementById('form-mode-text').innerText = "Input Laporan Baru";
+            document.getElementById('btn-submit-text').innerText = "Simpan Laporan";
+            document.getElementById('form-title').className = "text-lg font-bold text-slate-900 mb-4 flex items-center gap-2";
+            document.getElementById('form-icon').setAttribute('data-lucide', 'plus-circle');
+            document.getElementById('btn-batal-edit').classList.add('hidden');
+            lucide.createIcons();
+        }
+
+        // Mode Manipulasi Form Kuota Target PO (Edit & Cancel)
+        function prepareEditTarget(id) {
+            const target = dataTargetPO.find(t => t.id === id);
+            if (!target) return;
+
+            document.getElementById('form-target-id').value = target.id;
+            document.getElementById('target-form-nopo').value = target.nopo;
+            document.getElementById('target-form-ukuran').value = target.ukuran;
+            document.getElementById('target-form-qty').value = target.qty;
+
+            document.getElementById('target-form-title').innerText = "Ubah Batas Kuota PO";
+            document.getElementById('btn-target-submit-text').innerText = "Simpan Kuota";
+            document.getElementById('btn-target-batal').classList.remove('hidden');
+            window.scrollTo({ top: 150, behavior: 'smooth' });
+        }
+
+        function resetTargetForm() {
+            document.getElementById('target-form').reset();
+            document.getElementById('form-target-id').value = "";
+            document.getElementById('target-form-title').innerText = "Set Target PO Bulanan";
+            document.getElementById('btn-target-submit-text').innerText = "Simpan Kuota PO";
+            document.getElementById('btn-target-batal').classList.add('hidden');
+        }
+
+        // Logika Dialog Custom Modal Konfirmasi Hapus
+        function askDelete(id, type) {
+            deleteTargetId = id;
+            deleteType = type;
+            document.getElementById('delete-modal').classList.remove('hidden');
+            document.getElementById('delete-modal').classList.add('flex');
+            
+            document.getElementById('btn-confirm-delete').onclick = function() {
+                if (deleteType === 'laporan') {
+                    dataLaporan = dataLaporan.filter(l => l.id !== deleteTargetId);
+                    showToast("Data laporan kedatangan berhasil dihapus.", true);
+                    applyFilters();
+                } else {
+                    dataTargetPO = dataTargetPO.filter(t => t.id !== deleteTargetId);
+                    showToast("Master Target PO berhasil dihapus.", true);
+                    renderTargetTable();
+                }
+                saveData();
+                updateStats();
+                updateChart();
+                closeDeleteModal();
+            };
+        }
+
+        function closeDeleteModal() {
+            deleteTargetId = null;
+            document.getElementById('delete-modal').classList.add('hidden');
+            document.getElementById('delete-modal').classList.remove('flex');
+        }
+
+        // Ekspor ke Spreadsheet File (.xlsx)
+        function exportToExcel() {
+            if (dataLaporan.length === 0) {
+                showToast("Tidak ada data untuk diekspor!", true);
+                return;
+            }
+
+            const cleanData = dataLaporan.map((item, index) => ({
+                "No": index + 1,
+                "Tanggal Masuk": item.tanggal,
+                "Nomor PO": item.nopo,
+                "Nomor Surat Jalan": item.nosj,
+                "Customer Subcont": item.customer,
+                "Ukuran / Dimensi": item.ukuran,
+                "Kuantitas (Qty)": item.qty,
+                "Status Barang": item.status
+            }));
+
+            const worksheet = XLSX.utils.json_to_sheet(cleanData);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "Log Kedatangan");
+
+            // Atur desain auto-lebar kolom
+            const maxProps = [{wch: 5}, {wch: 15}, {wch: 20}, {wch: 20}, {wch: 25}, {wch: 15}, {wch: 15}, {wch: 15}];
+            worksheet['!cols'] = maxProps;
+
+            XLSX.writeFile(workbook, `Laporan_Kedatangan_Subcont_SKF_${new Date().toISOString().split('T')[0]}.xlsx`);
+            showToast("File Excel berhasil diunduh!");
+        }
+
+        // Ekspor / Impor JSON Cadangan Data (Backup & Restore)
+        function exportBackup() {
+            if (dataLaporan.length === 0 && dataTargetPO.length === 0) {
+                showToast("Belum ada data apa pun untuk di-backup!", true);
+                return;
+            }
+            const bundle = {
+                laporan: dataLaporan,
+                target: dataTargetPO,
+                version: "2026.1",
+                exportedAt: new Date().toISOString()
+            };
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(bundle));
+            const dlAnchor = document.createElement('a');
+            dlAnchor.setAttribute("href", dataStr);
+            dlAnchor.setAttribute("download", `BACKUP_SUBCONT_SKF_${new Date().toISOString().split('T')[0]}.json`);
+            dlAnchor.click();
+            showToast("Berkas backup JSON berhasil diunduh!");
+        }
+
+        function importBackup(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (parsed.laporan && parsed.target) {
+                        dataLaporan = parsed.laporan;
+                        dataTargetPO = parsed.target;
+                        saveData();
+                        loadData();
+                        showToast("Data sukses di-restore dari file JSON!");
+                    } else {
+                        showToast("Format file backup JSON tidak valid!", true);
+                    }
+                } catch (err) {
+                    showToast("Gagal membaca file JSON!", true);
+                }
+            };
+            reader.readAsText(file);
+            document.getElementById('import-file').value = ""; // reset input
+        }
+
+        // Preview & Modal Foto Penuh
+        function openModal(imgSrc, po, customer) {
+            document.getElementById('modal-image').src = imgSrc;
+            document.getElementById('modal-title').innerText = `Pratonton Foto - ${po}`;
+            document.getElementById('modal-info-po').innerText = `No PO: ${po}`;
+            document.getElementById('modal-info-cust').innerText = `Subcont: ${customer}`;
+            
+            const modal = document.getElementById('photo-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('photo-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.getElementById('modal-image').src = "";
+        }
+
+        // Cetak Bukti Penerimaan Barang Mandiri
+        function printReceipt(id) {
+            const item = dataLaporan.find(l => l.id === id);
+            if (!item) return;
+
+            document.getElementById('print-po').innerText = item.nopo;
+            document.getElementById('print-sj').innerText = item.nosj;
+            document.getElementById('print-tanggal').innerText = item.tanggal;
+            document.getElementById('print-customer').innerText = item.customer;
+            document.getElementById('print-ukuran').innerText = item.ukuran;
+            document.getElementById('print-qty').innerText = item.qty + " Pcs";
+            document.getElementById('print-status').innerText = item.status;
+            document.getElementById('print-time').innerText = "Waktu Cetak: " + new Date().toLocaleString('id-ID');
+
+            const pFoto = document.getElementById('print-foto');
+            if (item.foto) {
+                pFoto.src = item.foto;
+                pFoto.parentElement.classList.remove('hidden');
+            } else {
+                pFoto.parentElement.classList.add('hidden');
+            }
+
+            // Trigger sistem cetak browser
+            window.print();
+        }
+
+        // Toast Notification System
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            const msgEl = document.getElementById('toast-message');
+
+            msgEl.innerText = message;
+            if (isError) {
+                icon.className = "p-1 rounded-lg bg-rose-500 text-white";
+                icon.innerHTML = `<i data-lucide="x-circle" class="w-4 h-4"></i>`;
+            } else {
+                icon.className = "p-1 rounded-lg bg-emerald-500 text-white";
+                icon.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i>`;
+            }
+            lucide.createIcons();
+
+            toast.classList.remove('hidden', 'translate-y-10', 'opacity-0');
+            toast.classList.add('flex', 'translate-y-0', 'opacity-100');
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-10', 'opacity-0');
+                setTimeout(() => toast.classList.add('hidden'), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
